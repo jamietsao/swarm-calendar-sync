@@ -2,28 +2,26 @@
 
 | | |
 |---|---|
-| **Status** | Ready to build. Phase 0 checks must pass before go-live. |
+| **Status** | Live since December 24, 2026 |
 | **Stack** | Go, GitHub Actions |
 | **Repos** | This public repo holds the code. A private repo, `swarm-calendar-sync-runner`, holds the schedule and secrets. |
 
 ## Working rules
 
-1. Work in the phase order in section 9. Stop at each **STOP** marker for the owner's approval.
-2. Items marked **Unverified** are assumptions. Check them in Phase 0. If one is wrong, follow the fallback given.
-3. Never print, log or commit a token or client secret.
-4. Never write to the real calendar unless a phase says to and the owner has approved it.
-5. This repo is public. Never commit real check-ins, venues, check-in IDs or calendar data. Tests and docs use made-up values.
-6. Keep it simple. Features not in this document need a decision first.
+1. Never print, log or commit a token or client secret.
+2. This repo is public. Never commit real check-ins, venues, check-in IDs or calendar data. Tests and docs use made-up values.
+3. Test against fake servers. Changing existing events in the real calendar needs the owner's approval first.
+4. Keep it simple. Features not in this document need a decision first.
 
 ---
 
 ## 1. Problem
 
-An IFTTT applet adds a Google Calendar event for each Foursquare/Swarm check-in. The calendar serves as a historical record of places visited. The applet has three problems:
+This project replaces an IFTTT applet that added a Google Calendar event for each Foursquare/Swarm check-in. The calendar serves as a historical record of places visited. The applet had three problems:
 
-- **Garbled events.** It sends the check-in as a sentence to Google's natural-language "Quick Add". A check-in at "24 Hour Diner" at 9:15 AM becomes a 24-hour event titled "Diner at 9:15AM", with the location "9:15AM".
-- **Private check-ins are skipped.** The applet's own description says it only works with public check-ins.
-- **Late check-ins are a risk.** Swarm lets people add a check-in days or weeks after the visit, from suggestions in the app. These must be captured on the date of the visit.
+- **Garbled events.** It sent the check-in as a sentence to Google's natural-language "Quick Add". A check-in at "24 Hour Diner" at 9:15 AM became a 24-hour event titled "Diner at 9:15AM", with the location "9:15AM".
+- **Private check-ins were skipped.** The applet's own description says it only works with public check-ins.
+- **Late check-ins were unreliable.** Swarm lets people add a check-in days or weeks after the visit, from suggestions in the app. These must be captured on the date of the visit.
 
 ## 2. Goals and non-goals
 
@@ -38,7 +36,7 @@ An IFTTT applet adds a Google Calendar event for each Foursquare/Swarm check-in.
 
 - Repairing the applet's existing garbled events. That gets its own design later.
 - Automatically backfilling check-ins from before go-live. `sync --only` can add chosen ones by ID.
-- Real-time sync. An hourly run is fine.
+- Real-time sync. A run every 30 minutes is fine.
 - Copying later edits or deletions from Swarm to the calendar. The sync only adds events.
 - A database, web UI, public endpoint or webhook.
 - Support for other users.
@@ -91,7 +89,7 @@ Description:  Great coffee
 
 ### Field rules
 
-- **Link.** The check-in's `canonicalUrl`, exactly as returned. It may ask the reader to sign in to Foursquare. If it is ever missing, leave the link out.
+- **Link.** The check-in's `canonicalUrl`, exactly as returned. It is a share link: anyone who has it can open the check-in without signing in. If it is ever missing, leave the link out.
 - **Location.** Plain text. The Calendar API has no field for a Google Maps place; Calendar opens a map search for the text.
 - **Local time line.** Add it only when the check-in's `timeZoneOffset` (minutes) differs from the offset of `HOME_TZ` *at that moment*. Comparing at that moment handles daylight saving time.
 - **No venue.** Skip it and log the ID. This is not a failure.
@@ -101,7 +99,7 @@ Description:  Great coffee
 ## 5. Sync design
 
 ```
-hourly cron
+every 30 minutes
    |
    v
 1. Fetch the newest 250 check-ins            (Foursquare, 1 call)
@@ -164,7 +162,7 @@ func redact(err error) error {
 ```
 cmd/sync/       scheduled job; flags: --dry-run, --only
 cmd/auth/       local sign-in helper; argument: foursquare | google
-cmd/probe/      Phase 0 checks, read-only
+cmd/probe/      checks both sign-ins and what Foursquare returns, read-only
 internal/foursquare/   API client and types
 internal/gcal/         API client and types
 internal/event/        check-in -> calendar event (pure)
@@ -187,27 +185,26 @@ All of this lives in the runner repo.
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Actions secrets | |
 | `CALENDAR_ID` | Workflow file | `primary` |
 | `HOME_TZ` | Workflow file | IANA name, such as `America/Los_Angeles` |
-| `SYNC_VISITED_AFTER` | Workflow file | RFC 3339 UTC. The job must refuse to run if it is missing or invalid. Use a recent time for dry runs, then set the real value at go-live. |
+| `SYNC_VISITED_AFTER` | Workflow file | RFC 3339 UTC. The job must refuse to run if it is missing or invalid. Set to the moment the IFTTT applet was turned off. |
 
 Foursquare's client ID and secret are only needed locally for sign-in. They do not go into Actions. No credential is committed to either repo: the workflow file holds only secret names, and GitHub supplies the values at run time.
 
 ### Workflow (in the runner repo)
 
-The `schedule` block is added at go-live. Until then the workflow only runs by hand.
+Scheduled runs are real runs. Manual runs are dry runs unless `dry_run` is unticked.
 
 ```yaml
 name: sync
 on:
   schedule:
-    - cron: "23 * * * *"   # avoid the top of the hour, when GitHub is busiest
+    - cron: "7,37 * * * *"   # avoid the hour and half hour, when GitHub is busiest
   workflow_dispatch:
     inputs:
       dry_run:
         description: Show what would be added, without adding it
         type: boolean
         default: true
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: sync
   cancel-in-progress: false
@@ -233,7 +230,7 @@ jobs:
 
 Pin `setup-go` and the sync code to full commit SHAs.
 
-**Cost.** Hourly is 744 runs in a 31-day month. Each run is billed as at least 1 minute, against 2,000 free private-repo minutes a month, shared with the account's other private repos.
+**Cost.** Every 30 minutes is 1,488 runs in a 31-day month. A run takes about 40 seconds and is billed as 1 minute, against 2,000 free private-repo minutes a month, shared with the account's other private repos.
 
 ## 7. Sign-in setup (one time)
 
@@ -244,14 +241,18 @@ Pin `setup-go` and the sync code to full commit SHAs.
 
 **Google**
 
-1. Using the Google account that owns the calendar, create a new Google Cloud project and enable the Calendar API.
-2. Set the app's user type to **Personal**. This choice is permanent for the project. It avoids app verification and the 7-day sign-in expiry that applies to "External" apps in "Testing".
-3. Create an OAuth client that allows the redirect `http://localhost:8788/google`. Google's help page does not say which client type Personal setup creates, so check this in the console.
+1. Using the Google account that owns the calendar, open the [Personal app setup page](https://console.cloud.google.com/auth/overview/personal) and create a project there. **Personal** avoids app verification and the 7-day sign-in expiry that applies to "External" apps in "Testing". A project cannot be switched to or from it later.
+2. Create an OAuth client of type **Desktop app**. It needs no redirect URL. Google shows the full client secret only once.
+3. Enable the Google Calendar API in that same project.
 4. Put the client ID and secret in `.env`, then run `go run ./cmd/auth google`.
 
 **The `cmd/auth` helper** listens on localhost only, checks the OAuth `state` value, asks Google for `access_type=offline`, `prompt=consent` and only the `calendar.events` scope, and writes the token to `.env` with file mode 0600. It never prints a token.
 
-**Copy to the runner repo's secrets** without putting values in shell history. For example, pipe each value into `gh secret set NAME --repo <owner>/swarm-calendar-sync-runner`.
+**Copy to the runner repo's secrets** without putting values in shell history. For example:
+
+```sh
+grep -E '^(FOURSQUARE_TOKEN|GOOGLE_)' .env | gh secret set -f - -R <owner>/swarm-calendar-sync-runner
+```
 
 | Endpoint | URL |
 |---|---|
@@ -262,29 +263,25 @@ Pin `setup-go` and the sync code to full commit SHAs.
 
 ## 8. Cleanup of old events (deferred)
 
-Not part of this build. It will be designed separately once the sync has run cleanly for a few days.
+Repairing the events that the applet garbled will be designed separately.
 
-## 9. Phases
+## 9. Verification
 
-### Phase 0: access and checks
+### Assumptions about the APIs
 
-The owner completes section 7. Then `cmd/probe` (read-only) tests the assumptions and prints pass or fail. Before running it, the owner adds one late check-in in Swarm for a visit at least a day old.
+The docs left these open. A1 to A4 were checked against the real services.
 
 | # | Assumption | Status | Check | If wrong |
 |---|---|---|---|---|
 | A1 | The ID contains the time the check-in was *added* | **Wrong.** It holds the visit time | A late check-in's ID decoded to the visit, and all 250 recent IDs matched `createdAt` | Done: the cutoff uses the visit date |
 | A2 | `createdAt` is the time of the *visit* for late check-ins | Confirmed | A check-in added 4 days late had the visit's date and time | |
 | A3 | Late check-ins appear in the newest 250 | Confirmed. The list is ordered by visit time. | The late check-in was in its place by date, on the first page | |
-| A4 | The list includes a working link to each check-in | Present on all 250 recent check-ins | The owner opens the link that `cmd/probe` prints | Build `https://foursquare.com/user/{user ID}/checkin/{id}`, which was tested and opens |
-| A5 | These endpoints are free | Foursquare's pricing page groups check-ins as free, without naming the exact paths | Check the usage dashboard after a day | Ask the owner |
+| A4 | The list includes a working link to each check-in | Confirmed on all 250 recent check-ins | The link opened without signing in, so treat it as a share link | Build `https://foursquare.com/user/{user ID}/checkin/{id}`, which also works but needs a sign-in |
+| A5 | These endpoints are free | **Not confirmed yet.** Foursquare's pricing page groups check-ins as free, without naming the exact paths | Check the usage dashboard after a day | Ask the owner |
 
-**STOP.** Share the results with the owner before continuing.
+### Tests
 
-### Phase 1: build the sync
-
-Build `internal/foursquare`, `internal/gcal`, `internal/event`, `cmd/sync` and the CI workflow here, plus the manual-only sync workflow in the runner repo. Test against fake HTTP servers, never the real calendar. This can start before Phase 0 finishes.
-
-Required tests:
+The tests use fake HTTP servers, never the real calendar. Required tests:
 
 - Titles are never reinterpreted: `24 Hour Diner`, `Lunch at 3:15PM Cafe`, non-English names, emoji
 - Missing venue, address or comment
@@ -299,20 +296,14 @@ Required tests:
 - Tokens never appear in errors or logs
 - `--dry-run` makes no write calls
 
-**Done when** all tests pass and a manual dry run in Actions succeeds with real tokens.
+### Go-live checks
 
-### Phase 2: go live
+These passed with real check-ins on the real calendar:
 
-**STOP.** Do this with the owner, a few hours or more after their last check-in.
-
-1. Add any outstanding late check-ins in Swarm, then confirm they and the latest check-in are on the calendar through IFTTT.
-2. Turn off the IFTTT applet. In the runner repo, set `SYNC_VISITED_AFTER` to that moment, commit and push.
-3. The owner checks in somewhere. Run the workflow with `dry_run` off. Check every field against section 4, and that clicking the location finds the venue on a map.
-4. Run it again. It must add nothing.
-5. Delete that event and run again. It must not come back.
-6. The owner adds a late check-in. It must appear on the visit date.
-7. In GitHub notification settings, turn on email for failed Actions runs. Test it by temporarily breaking a secret.
-8. Add the hourly `schedule` block, and confirm the first scheduled run succeeds.
+1. The event had every field in section 4, and clicking its location opened the venue on a map.
+2. A second run added nothing.
+3. After the event was deleted, another run did not bring it back.
+4. With a fake token, the run failed with a clear message and GitHub sent an email.
 
 **Rollback.** Run `gh workflow disable sync` against the runner repo and turn the IFTTT applet back on. Events added by this project can be found by their `app` property.
 
@@ -324,6 +315,7 @@ Required tests:
 | GitHub delays or drops a scheduled run | The next run catches up |
 | The schedule stops without failing, so no email is sent | Accepted. The schedule lives in the private runner repo because GitHub turns off schedules in *public* repos after 60 days without activity. |
 | Foursquare changes or retires the v2 API | The job fails visibly. Existing events are unaffected. |
+| A deleted event comes back. Google appears to forget deleted events after a while, possibly about 30 days, and the sync looks back over the latest 250 check-ins. | Accepted. Events are rarely deleted. Limiting the sync to visits from the last 28 days would prevent it. |
 | Location history leaks | Runs and logs stay in the private runner repo, only made-up data in this repo |
 
 ## 11. Sources
