@@ -3,8 +3,6 @@ package foursquare
 
 import (
 	"context"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,12 +24,11 @@ const (
 
 type Checkin struct {
 	ID        string `json:"id"`
-	CreatedAt int64  `json:"createdAt"` // Unix seconds
+	CreatedAt int64  `json:"createdAt"` // time of the visit, in Unix seconds
 	// TimeZoneOffset is in minutes east of UTC, at the place and time of the check-in.
 	TimeZoneOffset *int   `json:"timeZoneOffset"`
 	Shout          string `json:"shout"`
-	Private        bool   `json:"private"`
-	Visibility     string `json:"visibility"`
+	CanonicalURL   string `json:"canonicalUrl"`
 	Venue          *Venue `json:"venue"`
 }
 
@@ -51,18 +48,9 @@ type Location struct {
 	FormattedAddress []string `json:"formattedAddress"`
 }
 
-// VisitedAt is when the visit happened.
+// VisitedAt is when the visit happened, even if the check-in was added later.
+// The API does not say when a check-in was added.
 func (c Checkin) VisitedAt() time.Time { return time.Unix(c.CreatedAt, 0).UTC() }
-
-// AddedAt is when the check-in was added, which can be long after the visit.
-// The first 4 bytes of the ID hold that time in Unix seconds.
-func AddedAt(id string) (time.Time, error) {
-	b, err := hex.DecodeString(id)
-	if err != nil || len(b) != 12 {
-		return time.Time{}, fmt.Errorf("unexpected check-in ID format: %q", id)
-	}
-	return time.Unix(int64(binary.BigEndian.Uint32(b[:4])), 0).UTC(), nil
-}
 
 type Client struct {
 	BaseURL string
@@ -74,7 +62,7 @@ func New(token string) *Client {
 	return &Client{BaseURL: BaseURL, Token: token, HTTP: httpx.New("Foursquare")}
 }
 
-// Recent returns the first page of the user's check-ins. An empty page is an error,
+// Recent returns the user's check-ins with the latest visits. An empty page is an error,
 // because the account is expected to have history.
 func (c *Client) Recent(ctx context.Context) ([]Checkin, error) {
 	var r struct {
@@ -90,22 +78,6 @@ func (c *Client) Recent(ctx context.Context) ([]Checkin, error) {
 		return nil, errors.New("Foursquare returned no check-ins")
 	}
 	return r.Checkins.Items, nil
-}
-
-// UserID returns the ID of the signed-in user.
-func (c *Client) UserID(ctx context.Context) (string, error) {
-	var r struct {
-		User struct {
-			ID string `json:"id"`
-		} `json:"user"`
-	}
-	if err := c.get(ctx, "/users/self", url.Values{}, &r); err != nil {
-		return "", err
-	}
-	if r.User.ID == "" {
-		return "", errors.New("Foursquare returned no user ID")
-	}
-	return r.User.ID, nil
 }
 
 func (c *Client) get(ctx context.Context, path string, q url.Values, out any) error {

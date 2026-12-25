@@ -1,0 +1,59 @@
+# swarm-calendar-sync
+
+Adds each [Swarm](https://www.swarmapp.com) check-in to Google Calendar, once, at the time of the visit. Written in Go with only the standard library.
+
+- **Handles late check-ins.** Check-ins added days or weeks after the visit land on the date of the visit.
+- **No database.** The check-in ID doubles as the calendar event ID, so each run compares both sides and adds only what is missing.
+- **Leaves your edits alone.** It only adds events. One you delete does not come back.
+- **Fails loudly.** Any failed check-in makes the run fail, and the next run tries it again.
+
+[docs/design.md](docs/design.md) explains the decisions behind it.
+
+## Set up
+
+You need Go, a Foursquare developer app and a Google Cloud project with the Calendar API turned on. Section 7 of the design covers creating both.
+
+1. Create `.env`, which git ignores:
+
+   ```
+   FOURSQUARE_CLIENT_ID=
+   FOURSQUARE_CLIENT_SECRET=
+   GOOGLE_CLIENT_ID=
+   GOOGLE_CLIENT_SECRET=
+   ```
+
+2. Sign in to each service. The tokens are saved to `.env`.
+
+   ```sh
+   go run ./cmd/auth foursquare
+   go run ./cmd/auth google
+   ```
+
+3. Check that both APIs behave as expected. This is read-only.
+
+   ```sh
+   go run ./cmd/probe
+   ```
+
+## Run
+
+`go run ./cmd/sync --dry-run` shows what would be added. Leave out `--dry-run` to add it. The settings are environment variables:
+
+| Name | Value |
+|---|---|
+| `FOURSQUARE_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Credentials from the setup above |
+| `CALENDAR_ID` | `primary`, or another calendar's ID |
+| `HOME_TZ` | Your usual time zone, such as `America/Los_Angeles` |
+| `SYNC_VISITED_AFTER` | Ignore visits up to this time, such as `2026-01-01T00:00:00Z` |
+
+Never run two syncs at once, because Google may not catch a duplicate event ID.
+
+To run it on a schedule, use a **private** repo. Logs include venue names and times, and Actions logs in a public repo are public. Section 6 of the design has the workflow.
+
+## Renew a sign-in
+
+If a run says a service rejected the credentials, run `go run ./cmd/auth foursquare` or `go run ./cmd/auth google` again. Then update that token's Actions secret.
+
+## Test
+
+`go test ./...` uses fake servers and made-up data. It needs no credentials.

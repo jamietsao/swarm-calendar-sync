@@ -16,13 +16,13 @@ const (
 
 // Build returns the event for a check-in, which must have a venue. home is the
 // time zone the calendar is normally viewed in.
-func Build(c foursquare.Checkin, userID string, home *time.Location) gcal.Event {
+func Build(c foursquare.Checkin, home *time.Location) gcal.Event {
 	start := c.VisitedAt().In(home)
 	return gcal.Event{
 		ID:           c.ID,
 		Summary:      c.Venue.Name,
 		Location:     location(*c.Venue),
-		Description:  description(c, userID, start),
+		Description:  description(c, start),
 		Start:        gcal.Time{DateTime: start.Format(time.RFC3339)},
 		End:          gcal.Time{DateTime: start.Add(duration).Format(time.RFC3339)},
 		Transparency: "transparent",
@@ -33,12 +33,7 @@ func Build(c foursquare.Checkin, userID string, home *time.Location) gcal.Event 
 	}
 }
 
-// Link is the web address of a check-in.
-func Link(userID, checkinID string) string {
-	return "https://foursquare.com/user/" + userID + "/checkin/" + checkinID
-}
-
-func description(c foursquare.Checkin, userID string, start time.Time) string {
+func description(c foursquare.Checkin, start time.Time) string {
 	var lines []string
 	if s := strings.TrimSpace(c.Shout); s != "" {
 		lines = append(lines, s)
@@ -50,7 +45,10 @@ func description(c foursquare.Checkin, userID string, start time.Time) string {
 			lines = append(lines, local.Format("Local time: Mon Jan 2, 3:04 PM (UTC-07:00)"))
 		}
 	}
-	return strings.Join(append(lines, Link(userID, c.ID)), "\n")
+	if c.CanonicalURL != "" {
+		lines = append(lines, c.CanonicalURL)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // location is the venue name followed by its address. The country is left out for US venues.

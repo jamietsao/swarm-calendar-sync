@@ -29,7 +29,7 @@ An IFTTT applet adds a Google Calendar event for each Foursquare/Swarm check-in.
 
 **Goals**
 
-- G1. Every check-in added after go-live appears once on the owner's existing calendar, at the time of the visit.
+- G1. Every check-in for a visit after go-live appears once on the owner's existing calendar, at the time of the visit.
 - G2. Late check-ins are caught, up to at least 2 weeks after the visit.
 - G3. Running the job any number of times gives the same result: no duplicates.
 - G4. Failures are visible by email. The job never fails silently while reporting success.
@@ -51,10 +51,10 @@ An IFTTT applet adds a Google Calendar event for each Foursquare/Swarm check-in.
 | D2 | Go, standard library only | Only a few HTTP endpoints are needed. No third-party packages means faster builds and less supply-chain risk in a job that holds tokens. |
 | D3 | Stateless: compare both sides on every run | Every run is identical, and missed runs fix themselves. |
 | D4 | Check-in ID is the calendar event ID | Google allows a caller-chosen ID of 5 to 1024 characters from `a-v` and `0-9`, unique per calendar. Check-in IDs are 24 hex characters, so they fit unchanged. Makes duplicates detectable without storing anything. |
-| D5 | Go-live cutoff is based on when a check-in was *added*, not the visit date | Avoids duplicating IFTTT's events, while still catching late check-ins for visits before go-live. |
+| D5 | Go-live cutoff is based on the visit date | Avoids duplicating IFTTT's events. A visit from before go-live that is added afterwards is not synced, so the owner adds any outstanding ones first. |
 | D6 | Structured `events.insert`, never Quick Add | Removes the cause of the garbled events. |
 | D7 | Existing calendar, not a new one | Keeps the whole history in one place. |
-| D8 | Build the check-in link from the user ID and check-in ID | The list response has no link. Building it avoids an extra API call per check-in. |
+| D8 | Use the `canonicalUrl` in the list response as the check-in link | Every check-in has one, though Foursquare's docs don't show it on this endpoint. It avoids an extra API call per check-in. |
 | D9 | Public code repo, private runner repo | Actions logs in a public repo are public, and check-in IDs and run history reveal when someone is out. GitHub also turns off schedules in public repos after 60 days without activity. |
 | D10 | Include private and friends-only check-ins | The calendar is a complete personal record. |
 
@@ -91,7 +91,7 @@ Description:  Great coffee
 
 ### Field rules
 
-- **Link.** `https://foursquare.com/user/{FOURSQUARE_USER_ID}/checkin/{id}`. This is the format of `canonicalUrl` in Foursquare's docs. No API call is needed.
+- **Link.** The check-in's `canonicalUrl`, exactly as returned. It may ask the reader to sign in to Foursquare. If it is ever missing, leave the link out.
 - **Location.** Plain text. The Calendar API has no field for a Google Maps place; Calendar opens a map search for the text.
 - **Local time line.** Add it only when the check-in's `timeZoneOffset` (minutes) differs from the offset of `HOME_TZ` *at that moment*. Comparing at that moment handles daylight saving time.
 - **No venue.** Skip it and log the ID. This is not a failure.
@@ -105,7 +105,7 @@ hourly cron
    |
    v
 1. Fetch the newest 250 check-ins            (Foursquare, 1 call)
-2. Keep those added after SYNC_ADDED_AFTER   (decoded from the ID)
+2. Keep visits after SYNC_VISITED_AFTER
 3. List calendar events covering their dates (Google, usually 1 call)
 4. For each check-in with no matching event ID:
       build the event, insert it
@@ -118,19 +118,9 @@ hourly cron
 
 If the list comes back empty, treat it as a failure. The account has history, so an empty list means something is wrong.
 
-**Step 2: cutoff.** Check-in IDs are 24 hex characters, and the first 8 appear to be the creation time in Unix seconds. Tested code:
+**Step 2: cutoff.** Keep check-ins whose `createdAt` is after `SYNC_VISITED_AFTER`. `createdAt` is the time of the visit, even for a late check-in. The API does not say when a check-in was added: the first 8 characters of the ID hold the visit time too.
 
-```go
-func AddedAt(id string) (time.Time, error) {
-	b, err := hex.DecodeString(id)
-	if err != nil || len(b) != 12 {
-		return time.Time{}, fmt.Errorf("unexpected check-in ID format: %q", id)
-	}
-	return time.Unix(int64(binary.BigEndian.Uint32(b[:4])), 0).UTC(), nil
-}
-```
-
-An ID that does not decode is an error, not a skip.
+A check-in without an ID or a visit time is an error, not a skip.
 
 **Step 3: list events.** `events.list` with:
 
@@ -195,10 +185,9 @@ All of this lives in the runner repo.
 |---|---|---|
 | `FOURSQUARE_TOKEN` | Actions secret | |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Actions secrets | |
-| `FOURSQUARE_USER_ID` | Workflow file | Numeric ID, used to build check-in links. `cmd/probe` prints it. |
 | `CALENDAR_ID` | Workflow file | `primary` |
 | `HOME_TZ` | Workflow file | IANA name, such as `America/Los_Angeles` |
-| `SYNC_ADDED_AFTER` | Workflow file | RFC 3339 UTC. The job must refuse to run if it is missing or invalid. Use a recent time for dry runs, then set the real value at go-live. |
+| `SYNC_VISITED_AFTER` | Workflow file | RFC 3339 UTC. The job must refuse to run if it is missing or invalid. Use a recent time for dry runs, then set the real value at go-live. |
 
 Foursquare's client ID and secret are only needed locally for sign-in. They do not go into Actions. No credential is committed to either repo: the workflow file holds only secret names, and GitHub supplies the values at run time.
 
@@ -237,10 +226,9 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-          FOURSQUARE_USER_ID: "<numeric ID>"
           CALENDAR_ID: primary
           HOME_TZ: America/Los_Angeles
-          SYNC_ADDED_AFTER: "<RFC 3339 time>"
+          SYNC_VISITED_AFTER: "<RFC 3339 time>"
 ```
 
 Pin `setup-go` and the sync code to full commit SHAs.
@@ -284,10 +272,10 @@ The owner completes section 7. Then `cmd/probe` (read-only) tests the assumption
 
 | # | Assumption | Status | Check | If wrong |
 |---|---|---|---|---|
-| A1 | The ID contains the time the check-in was *added* | Matched on 2 public samples, neither a late check-in | The late check-in's ID decodes to about now | Use a baseline file in the private runner repo: commit the IDs of the newest 500 check-ins at go-live and sync only IDs not in it |
-| A2 | `createdAt` is the time of the *visit* for late check-ins | **Unverified** | The late check-in's `createdAt` is the visit date | Look for the visit time in `checkins/{id}`. If it is not there, stop and ask the owner. |
-| A3 | Late check-ins appear in the newest 250 | **Unverified.** The docs don't state the order. | The late check-in is in the first page | Page further back |
-| A4 | A link built from the user ID and check-in ID opens the check-in | **Unverified.** The format matches the docs' `canonicalUrl` example. | The owner opens one built link for a public check-in and one for a private check-in | Call `checkins/{id}` once per new check-in and use `checkinShortUrl` |
+| A1 | The ID contains the time the check-in was *added* | **Wrong.** It holds the visit time | A late check-in's ID decoded to the visit, and all 250 recent IDs matched `createdAt` | Done: the cutoff uses the visit date |
+| A2 | `createdAt` is the time of the *visit* for late check-ins | Confirmed | A check-in added 4 days late had the visit's date and time | |
+| A3 | Late check-ins appear in the newest 250 | Confirmed. The list is ordered by visit time. | The late check-in was in its place by date, on the first page | |
+| A4 | The list includes a working link to each check-in | Present on all 250 recent check-ins | The owner opens the link that `cmd/probe` prints | Build `https://foursquare.com/user/{user ID}/checkin/{id}`, which was tested and opens |
 | A5 | These endpoints are free | Foursquare's pricing page groups check-ins as free, without naming the exact paths | Check the usage dashboard after a day | Ask the owner |
 
 **STOP.** Share the results with the owner before continuing.
@@ -300,11 +288,11 @@ Required tests:
 
 - Titles are never reinterpreted: `24 Hour Diner`, `Lunch at 3:15PM Cafe`, non-English names, emoji
 - Missing venue, address or comment
-- Check-in link is built correctly
+- Check-in link is included
 - Travel time line, including either side of a daylight saving change
-- ID decoding, including malformed IDs
-- Late check-in: visit before the cutoff, added after it, is synced
-- Check-in added before the cutoff is not synced
+- Check-in with no ID or visit time
+- Late check-in: added after a later visit has already synced, and lands on the visit date
+- Visit before the cutoff is not synced
 - Second run adds nothing; a deleted event is not recreated; 409 counts as existing
 - One failure in several: the rest are added and the exit code is non-zero
 - Empty Foursquare list fails
@@ -317,8 +305,8 @@ Required tests:
 
 **STOP.** Do this with the owner, a few hours or more after their last check-in.
 
-1. Confirm the latest check-in is already on the calendar through IFTTT.
-2. Turn off the IFTTT applet. In the runner repo, set `SYNC_ADDED_AFTER` to that moment, commit and push.
+1. Add any outstanding late check-ins in Swarm, then confirm they and the latest check-in are on the calendar through IFTTT.
+2. Turn off the IFTTT applet. In the runner repo, set `SYNC_VISITED_AFTER` to that moment, commit and push.
 3. The owner checks in somewhere. Run the workflow with `dry_run` off. Check every field against section 4, and that clicking the location finds the venue on a map.
 4. Run it again. It must add nothing.
 5. Delete that event and run again. It must not come back.
@@ -345,4 +333,4 @@ Required tests:
 - Report that date filters are ignored: [kevinmorenome/Life PR 97](https://github.com/kevinmorenome/Life/pull/97). Conflicting report on offset paging: [airalcorn2/swarm-explorer](https://github.com/airalcorn2/swarm-explorer)
 - Google: [events.insert](https://developers.google.com/workspace/calendar/api/v3/reference/events/insert), [events.list](https://developers.google.com/workspace/calendar/api/v3/reference/events/list), [events.patch](https://developers.google.com/workspace/calendar/api/v3/reference/events/patch), [Personal user type](https://support.google.com/cloud/answer/15549945), [token expiry rules](https://developers.google.com/identity/protocols/oauth2)
 - GitHub: [schedule and manual triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows), [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [log retention](https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization)
-- Similar project, useful as a reference: [orvn/foursquare-calendar-relay](https://github.com/orvn/foursquare-calendar-relay) (JavaScript, Apache 2.0). Its scheduled sync filters on `createdAt`, so it would miss late check-ins.
+- Similar project, useful as a reference: [orvn/foursquare-calendar-relay](https://github.com/orvn/foursquare-calendar-relay) (JavaScript, Apache 2.0). 
