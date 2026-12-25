@@ -42,10 +42,9 @@ You need Go, a Foursquare developer app and a Google Cloud project with the Cale
 | Name | Value |
 |---|---|
 | `FOURSQUARE_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Credentials from the setup above |
-| `FOURSQUARE_USER_ID` | Printed by `cmd/probe` |
 | `CALENDAR_ID` | `primary`, or another calendar's ID |
 | `HOME_TZ` | Your usual time zone, such as `America/Los_Angeles` |
-| `SYNC_ADDED_AFTER` | Ignore check-ins added up to this time, such as `2026-01-01T00:00:00Z` |
+| `SYNC_VISITED_AFTER` | Ignore visits up to this time, such as `2026-01-01T00:00:00Z` |
 
 Never run two syncs at once, because Google may not catch a duplicate event ID.
 

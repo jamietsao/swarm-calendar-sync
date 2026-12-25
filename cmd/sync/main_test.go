@@ -99,8 +99,8 @@ func newWorld(t *testing.T) *world {
 }
 
 // add creates a check-in and returns its ID.
-func (w *world) add(name string, added, visited time.Time) string {
-	id := fmt.Sprintf("%08x%016x", added.Unix(), len(w.checkins))
+func (w *world) add(name string, visited time.Time) string {
+	id := fmt.Sprintf("%08x%016x", visited.Unix(), len(w.checkins))
 	w.checkins = append(w.checkins, map[string]any{"id": id, "createdAt": visited.Unix(), "timeZoneOffset": -420,
 		"venue": map[string]any{"name": name}})
 	return id
@@ -114,7 +114,7 @@ func (w *world) sync(dryRun bool) error {
 	cal := gcal.New(gcal.Credentials{ClientID: "c", ClientSecret: "CLIENT-SECRET", RefreshToken: "REFRESH-SECRET"}, "primary")
 	cal.BaseURL, cal.TokenURL, cal.HTTP.Sleep = w.srv.URL+"/cal", w.srv.URL+"/token", noSleep
 	home, _ := time.LoadLocation("America/Los_Angeles")
-	err := run(context.Background(), config{foursquareUserID: "42", home: home, addedAfter: cutoff}, fsq, cal, dryRun, log.New(&w.logs, "", 0))
+	err := run(context.Background(), config{home: home, visitedAfter: cutoff}, fsq, cal, dryRun, log.New(&w.logs, "", 0))
 	if out := w.logs.String() + fmt.Sprint(err); strings.Contains(out, "SECRET") {
 		w.t.Errorf("credential in output:\n%s", out)
 	}
@@ -123,32 +123,43 @@ func (w *world) sync(dryRun bool) error {
 
 func TestSyncAddsOnceAndRespectsCutoff(t *testing.T) {
 	w := newWorld(t)
-	normal := w.add("24 Hour Diner", cutoff.Add(48*time.Hour), cutoff.Add(48*time.Hour))
-	late := w.add("Late Cafe", cutoff.Add(time.Hour), cutoff.AddDate(0, 0, -14))
-	w.add("Old Cafe", cutoff.Add(-time.Hour), cutoff.Add(-time.Hour))
-	w.add("Boundary Cafe", cutoff, cutoff)
+	first := w.add("24 Hour Diner", cutoff.AddDate(0, 0, 20))
+	w.add("Old Cafe", cutoff.Add(-time.Hour))
+	w.add("Boundary Cafe", cutoff)
 	if err := w.sync(false); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.events) != 2 || w.events[normal].Summary != "24 Hour Diner" {
+	if len(w.events) != 1 || w.events[first].Summary != "24 Hour Diner" {
 		t.Fatalf("events: %+v", w.events)
 	}
-	if got := w.events[late].Start.DateTime; got != "2026-05-17T17:00:00-07:00" {
-		t.Errorf("late check-in at %s", got)
-	}
 
-	w.deleted[normal] = true
+	w.deleted[first] = true
 	if err := w.sync(false); err != nil {
 		t.Fatal(err)
 	}
-	if w.inserts != 2 {
-		t.Errorf("second run tried %d more inserts", w.inserts-2)
+	if w.inserts != 1 {
+		t.Errorf("second run tried %d more inserts", w.inserts-1)
+	}
+}
+
+func TestLateCheckinLandsOnVisitDate(t *testing.T) {
+	w := newWorld(t)
+	w.add("Cafe", cutoff.AddDate(0, 0, 20))
+	if err := w.sync(false); err != nil {
+		t.Fatal(err)
+	}
+	late := w.add("Late Cafe", cutoff.AddDate(0, 0, 6)) // appears 14 days after the visit
+	if err := w.sync(false); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.events[late].Start.DateTime; got != "2026-06-06T17:00:00-07:00" || w.inserts != 2 {
+		t.Errorf("late check-in at %q after %d inserts", got, w.inserts)
 	}
 }
 
 func TestConflictCountsAsExisting(t *testing.T) {
 	w := newWorld(t)
-	id := w.add("Cafe", cutoff.Add(time.Hour), cutoff.Add(time.Hour))
+	id := w.add("Cafe", cutoff.Add(time.Hour))
 	w.events[id], w.hidden[id] = gcal.Event{ID: id}, true
 	if err := w.sync(false); err != nil {
 		t.Fatal(err)
@@ -160,9 +171,9 @@ func TestConflictCountsAsExisting(t *testing.T) {
 
 func TestOneFailureDoesNotStopTheRest(t *testing.T) {
 	w := newWorld(t)
-	w.failID = w.add("Bad", cutoff.Add(time.Hour), cutoff.Add(time.Hour))
-	w.add("Good", cutoff.Add(2*time.Hour), cutoff.Add(2*time.Hour))
-	w.checkins = append(w.checkins, map[string]any{"id": "not-an-id", "createdAt": 1})
+	w.failID = w.add("Bad", cutoff.Add(time.Hour))
+	w.add("Good", cutoff.Add(2*time.Hour))
+	w.checkins = append(w.checkins, map[string]any{"id": "no-visit-time"})
 	if err := w.sync(false); err == nil {
 		t.Error("no error")
 	}
@@ -177,15 +188,15 @@ func TestOneFailureDoesNotStopTheRest(t *testing.T) {
 func TestAuthFailuresStopAtOnce(t *testing.T) {
 	var ae *httpx.AuthError
 	w := newWorld(t)
-	w.failID, w.insertSt = w.add("A", cutoff.Add(time.Hour), cutoff.Add(time.Hour)), 401
-	w.add("B", cutoff.Add(time.Hour), cutoff.Add(time.Hour))
+	w.failID, w.insertSt = w.add("A", cutoff.Add(time.Hour)), 401
+	w.add("B", cutoff.Add(time.Hour))
 	if err := w.sync(false); !errors.As(err, &ae) || w.inserts != 1 {
 		t.Errorf("inserts %d, err %v", w.inserts, err)
 	}
 
 	w = newWorld(t)
 	w.grantErr = true
-	w.add("A", cutoff.Add(time.Hour), cutoff.Add(time.Hour))
+	w.add("A", cutoff.Add(time.Hour))
 	if err := w.sync(false); !errors.As(err, &ae) || !strings.Contains(err.Error(), "Google sign-in") {
 		t.Errorf("err %v", err)
 	}
@@ -193,7 +204,7 @@ func TestAuthFailuresStopAtOnce(t *testing.T) {
 
 func TestDryRunWritesNothing(t *testing.T) {
 	w := newWorld(t)
-	w.add("Cafe", cutoff.Add(time.Hour), cutoff.Add(time.Hour))
+	w.add("Cafe", cutoff.Add(time.Hour))
 	if err := w.sync(true); err != nil {
 		t.Fatal(err)
 	}
@@ -204,8 +215,8 @@ func TestDryRunWritesNothing(t *testing.T) {
 
 func TestNothingEligibleSkipsGoogle(t *testing.T) {
 	w := newWorld(t)
-	w.add("Old", cutoff.Add(-time.Hour), cutoff.Add(-time.Hour))
-	w.add("No venue", cutoff.Add(time.Hour), cutoff.Add(time.Hour))
+	w.add("Old", cutoff.Add(-time.Hour))
+	w.add("No venue", cutoff.Add(time.Hour))
 	delete(w.checkins[1], "venue")
 	if err := w.sync(false); err != nil || w.lists != 0 {
 		t.Errorf("lists %d, err %v", w.lists, err)
@@ -222,16 +233,16 @@ func TestEmptyListFails(t *testing.T) {
 }
 
 func TestLoadConfig(t *testing.T) {
-	env := map[string]string{"FOURSQUARE_TOKEN": "a", "FOURSQUARE_USER_ID": "1", "GOOGLE_CLIENT_ID": "b", "GOOGLE_CLIENT_SECRET": "c",
-		"GOOGLE_REFRESH_TOKEN": "d", "CALENDAR_ID": "primary", "HOME_TZ": "America/Los_Angeles", "SYNC_ADDED_AFTER": "2026-06-01T00:00:00Z"}
+	env := map[string]string{"FOURSQUARE_TOKEN": "a", "GOOGLE_CLIENT_ID": "b", "GOOGLE_CLIENT_SECRET": "c",
+		"GOOGLE_REFRESH_TOKEN": "d", "CALENDAR_ID": "primary", "HOME_TZ": "America/Los_Angeles", "SYNC_VISITED_AFTER": "2026-06-01T00:00:00Z"}
 	get := func(k string) string { return env[k] }
 	if _, err := loadConfig(get); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{"", "yesterday"} {
-		env["SYNC_ADDED_AFTER"] = bad
-		if _, err := loadConfig(get); err == nil || !strings.Contains(err.Error(), "SYNC_ADDED_AFTER") {
-			t.Errorf("SYNC_ADDED_AFTER=%q: %v", bad, err)
+		env["SYNC_VISITED_AFTER"] = bad
+		if _, err := loadConfig(get); err == nil || !strings.Contains(err.Error(), "SYNC_VISITED_AFTER") {
+			t.Errorf("SYNC_VISITED_AFTER=%q: %v", bad, err)
 		}
 	}
 }

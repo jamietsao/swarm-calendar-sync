@@ -19,12 +19,12 @@ import (
 )
 
 type config struct {
-	foursquareToken  string
-	foursquareUserID string
-	google           gcal.Credentials
-	calendarID       string
-	home             *time.Location
-	addedAfter       time.Time
+	foursquareToken string
+	google          gcal.Credentials
+	calendarID      string
+	home            *time.Location
+	// visitedAfter excludes visits that were already on the calendar at go-live.
+	visitedAfter time.Time
 }
 
 func loadConfig(getenv func(string) string) (config, error) {
@@ -37,8 +37,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		return v
 	}
 	cfg := config{
-		foursquareToken:  need("FOURSQUARE_TOKEN"),
-		foursquareUserID: need("FOURSQUARE_USER_ID"),
+		foursquareToken: need("FOURSQUARE_TOKEN"),
 		google: gcal.Credentials{
 			ClientID:     need("GOOGLE_CLIENT_ID"),
 			ClientSecret: need("GOOGLE_CLIENT_SECRET"),
@@ -52,9 +51,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 			errs = append(errs, fmt.Errorf("HOME_TZ: %w", err))
 		}
 	}
-	if s := need("SYNC_ADDED_AFTER"); s != "" {
-		if cfg.addedAfter, err = time.Parse(time.RFC3339, s); err != nil {
-			errs = append(errs, fmt.Errorf("SYNC_ADDED_AFTER: %w", err))
+	if s := need("SYNC_VISITED_AFTER"); s != "" {
+		if cfg.visitedAfter, err = time.Parse(time.RFC3339, s); err != nil {
+			errs = append(errs, fmt.Errorf("SYNC_VISITED_AFTER: %w", err))
 		}
 	}
 	return cfg, errors.Join(errs...)
@@ -87,23 +86,19 @@ func run(ctx context.Context, cfg config, fsq *foursquare.Client, cal *gcal.Clie
 	var pending []foursquare.Checkin
 	var added, existing, skipped, failed int
 	for _, c := range checkins {
-		at, err := foursquare.AddedAt(c.ID)
 		switch {
-		case err != nil:
-			lg.Printf("FAILED %v", err)
+		case c.ID == "" || c.CreatedAt <= 0:
+			lg.Printf("FAILED check-in %q: no ID or visit time", c.ID)
 			failed++
-		case !at.After(cfg.addedAfter):
+		case !c.VisitedAt().After(cfg.visitedAfter):
 		case c.Venue == nil || c.Venue.Name == "":
 			lg.Printf("skipped %s: no venue", c.ID)
 			skipped++
-		case c.CreatedAt <= 0:
-			lg.Printf("FAILED %s: no visit time", c.ID)
-			failed++
 		default:
 			pending = append(pending, c)
 		}
 	}
-	lg.Printf("fetched %d check-ins, %d eligible (added after %s)", len(checkins), len(pending), cfg.addedAfter.Format(time.RFC3339))
+	lg.Printf("fetched %d check-ins, %d eligible (visited after %s)", len(checkins), len(pending), cfg.visitedAfter.Format(time.RFC3339))
 
 	if len(pending) > 0 {
 		first, last := pending[0].VisitedAt(), pending[0].VisitedAt()
@@ -129,7 +124,7 @@ func run(ctx context.Context, cfg config, fsq *foursquare.Client, cal *gcal.Clie
 				added++
 				continue
 			}
-			created, err := cal.Insert(ctx, event.Build(c, cfg.foursquareUserID, cfg.home))
+			created, err := cal.Insert(ctx, event.Build(c, cfg.home))
 			var auth *httpx.AuthError
 			switch {
 			case errors.As(err, &auth):
