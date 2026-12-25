@@ -34,7 +34,7 @@ This project replaces an IFTTT applet that added a Google Calendar event for eac
 
 **Non-goals**
 
-- Repairing the applet's existing garbled events. That gets its own design later.
+- Repairing the applet's old garbled events as part of the sync. That was a separate one-time job (section 8).
 - Automatically backfilling check-ins from before go-live. `sync --only` can add chosen ones by ID.
 - Real-time sync. A run every 30 minutes is fine.
 - Copying later edits or deletions from Swarm to the calendar. The sync only adds events.
@@ -261,9 +261,19 @@ grep -E '^(FOURSQUARE_TOKEN|GOOGLE_)' .env | gh secret set -f - -R <owner>/swarm
 | Google authorize | `https://accounts.google.com/o/oauth2/v2/auth` |
 | Google token | `https://oauth2.googleapis.com/token` |
 
-## 8. Cleanup of old events (deferred)
+## 8. One-time repair of old events
 
-Repairing the events that the applet garbled will be designed separately.
+The applet had garbled 244 events since 2014. Quick Add read parts of venue names as times or dates: a "24 Hour" venue became an all-day event, and one with a weekday or month in its name moved to that day. All 244 were repaired on December 24, 2026.
+
+This was a local script, not part of this repo, because the sync cannot create events like these. It worked as follows:
+
+1. **Match.** Each garbled event was paired with exactly one check-in from the full Foursquare history. Newer events had the check-in time in the title. Older ones were matched on venue, comment and the time the event was created.
+2. **Back up** every original event.
+3. **Try three,** including an undo and redo, and have the owner check them.
+4. **Patch in place** to the section 4 format. An `If-Match` header with the event's `etag` meant an event edited in the meantime would be skipped, not overwritten.
+5. **Rescan** the calendar to confirm that nothing garbled was left and that no other event had changed.
+
+Repaired events carry the same private properties as synced ones, plus `repaired=ifttt`.
 
 ## 9. Verification
 
