@@ -113,3 +113,7 @@ If a run says a service rejected the credentials, run `go run ./cmd/auth foursqu
 ## Test
 
 `go test ./...` uses fake servers and made-up data. It needs no credentials.
+
+## License
+
+[MIT](LICENSE)
