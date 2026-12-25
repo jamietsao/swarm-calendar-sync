@@ -4,9 +4,9 @@ Adds each [Swarm](https://www.swarmapp.com) check-in to Google Calendar, once, a
 
 ## Why I built this
 
-I first started using Foursquare for its gamification and social networking. Over time, I found it just as useful to be able to search my history of places I've been, first in Foursquare and later in Swarm, the app its check-ins moved to.
+I first started using Foursquare in 2010 for its gamification (e.g. becoming the mayor at places) and social networking appeal. Over time, I stopped caring about those aspects but continued to record check-ins because I found it very useful to be able to search my history of places I've been, first in Foursquare and later in Swarm, the app its check-ins moved to.
 
-At some point, I also set up an IFTTT applet to add each check-in to my Google Calendar, so I could easily see where I'd been from a calendar perspective. It worked, but I kept running into two problems:
+In 2013, I also set up an IFTTT applet to add each check-in to my Google Calendar, so I could easily see where I'd been from a calendar perspective. It has worked pretty well all these years, but I kept running into two problems:
 
 - **It garbled events.** It sent each check-in to Google Calendar as a sentence for Google to interpret. A check-in at "24 Hour Diner" became a 24-hour event called "Diner", and a place with "Monday" in its name moved to Monday.
 - **It had limits.** I hit the cap on IFTTT's free plan, and I wanted something of my own without one.
@@ -14,6 +14,15 @@ At some point, I also set up an IFTTT applet to add each check-in to my Google C
 I'd put up with both for years. What changed is how quick and easy AI has made it to build a small tool like this for yourself.
 
 This project replaces that IFTTT applet. It sends the title, time and location as separate fields, so nothing gets misread, and it has no plan to outgrow. I also used it as a chance to repair the 244 old events that had been garbled since 2014. [The design doc](docs/design.md#8-one-time-repair-of-old-events) explains how.
+
+## Built with Claude
+
+I designed and built this with Claude:
+
+- **Design:** I brainstormed the idea in the Claude desktop app and exported the result as a design doc.
+- **Implementation:** I gave that doc to Claude Code, which refined it with me, wrote the code and tests, checked the design's assumptions against the real APIs, and ran the one-time repair. I made the decisions, set up the accounts, reviewed the pull requests, and checked the results in my calendar.
+
+It took **a little under 5 hours** of active time in total: about 45 minutes of brainstorming, then about 4 hours to go from the design doc to a live sync, including the repair of old events. It could have taken even less time, but I chose not to "one-shot" it. I preferred to collaborate with Claude iteratively through each development milestone. I enjoy the craft of building software, even though AI has changed it.
 
 ## What it does
 
@@ -27,15 +36,6 @@ How it behaves:
 - **Fails loudly.** Any failed check-in makes the run fail, and the next run tries it again.
 
 [docs/design.md](docs/design.md) explains the decisions behind it.
-
-## Built with Claude
-
-I designed and built this with Claude:
-
-- **Design:** I brainstormed the idea in the Claude desktop app and exported the result as a design doc.
-- **Implementation:** I gave that doc to Claude Code, which refined it with me, wrote the code and tests, checked the design's assumptions against the real APIs, and ran the one-time repair. I made the decisions, set up the accounts, reviewed the pull requests, and checked the results in my calendar.
-
-It took **a little under 5 hours** of active time in total: about 45 minutes of brainstorming, then about 4 hours to go from the design doc to a live sync, including the repair of old events. Those are estimates from the chat and session timestamps, leaving out long breaks.
 
 ## Set up
 
