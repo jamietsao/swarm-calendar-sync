@@ -106,7 +106,7 @@ func (w *world) add(name string, visited time.Time) string {
 	return id
 }
 
-func (w *world) sync(dryRun bool) error {
+func (w *world) sync(dryRun bool, only ...string) error {
 	w.t.Helper()
 	noSleep := func(context.Context, time.Duration) error { return nil }
 	fsq := foursquare.New("FSQ-SECRET")
@@ -114,7 +114,7 @@ func (w *world) sync(dryRun bool) error {
 	cal := gcal.New(gcal.Credentials{ClientID: "c", ClientSecret: "CLIENT-SECRET", RefreshToken: "REFRESH-SECRET"}, "primary")
 	cal.BaseURL, cal.TokenURL, cal.HTTP.Sleep = w.srv.URL+"/cal", w.srv.URL+"/token", noSleep
 	home, _ := time.LoadLocation("America/Los_Angeles")
-	err := run(context.Background(), config{home: home, visitedAfter: cutoff}, fsq, cal, dryRun, log.New(&w.logs, "", 0))
+	err := run(context.Background(), config{home: home, visitedAfter: cutoff}, fsq, cal, only, dryRun, log.New(&w.logs, "", 0))
 	if out := w.logs.String() + fmt.Sprint(err); strings.Contains(out, "SECRET") {
 		w.t.Errorf("credential in output:\n%s", out)
 	}
@@ -154,6 +154,24 @@ func TestLateCheckinLandsOnVisitDate(t *testing.T) {
 	}
 	if got := w.events[late].Start.DateTime; got != "2026-06-06T17:00:00-07:00" || w.inserts != 2 {
 		t.Errorf("late check-in at %q after %d inserts", got, w.inserts)
+	}
+}
+
+func TestOnlyAddsChosenCheckins(t *testing.T) {
+	w := newWorld(t)
+	old := w.add("24 Hour Diner", cutoff.AddDate(0, 0, -30))
+	w.add("Other Old Cafe", cutoff.AddDate(0, 0, -20))
+	w.add("New Cafe", cutoff.AddDate(0, 0, 1))
+	if err := w.sync(false, old, "unknown"); err == nil || w.inserts != 0 {
+		t.Errorf("unknown ID: inserts %d, err %v", w.inserts, err)
+	}
+	for range 2 {
+		if err := w.sync(false, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(w.events) != 1 || w.inserts != 1 || w.events[old].Summary != "24 Hour Diner" {
+		t.Errorf("inserts %d, events %+v", w.inserts, w.events)
 	}
 }
 

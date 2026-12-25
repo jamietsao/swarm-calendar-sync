@@ -37,7 +37,9 @@ You need Go, a Foursquare developer app and a Google Cloud project with the Cale
 
 ## Run
 
-`go run ./cmd/sync --dry-run` shows what would be added. Leave out `--dry-run` to add it. The settings are environment variables:
+`go run ./cmd/sync --dry-run` shows what would be added. Leave out `--dry-run` to add it. To add specific older check-ins, list their IDs with `--only=<id>,<id>`. It ignores the cutoff, and can reach the latest 250 check-ins.
+
+The settings are environment variables:
 
 | Name | Value |
 |---|---|
