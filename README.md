@@ -4,7 +4,7 @@ Adds each [Swarm](https://www.swarmapp.com) check-in to Google Calendar, once, a
 
 - **Handles late check-ins.** Check-ins added days or weeks after the visit land on the date of the visit.
 - **No database.** The check-in ID doubles as the calendar event ID, so each run compares both sides and adds only what is missing.
-- **Leaves your edits alone.** It only adds events. One you delete does not come back.
+- **Leaves your edits alone.** It only adds events. It skips ones you delete, for as long as Google remembers them.
 - **Fails loudly.** Any failed check-in makes the run fail, and the next run tries it again.
 
 [docs/design.md](docs/design.md) explains the decisions behind it.
