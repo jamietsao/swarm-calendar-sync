@@ -36,7 +36,7 @@ This project replaces an IFTTT applet that added a Google Calendar event for eac
 
 - Repairing the applet's old garbled events as part of the sync. That was a separate one-time job (section 8).
 - Automatically backfilling check-ins from before go-live. `sync --only` can add chosen ones by ID.
-- Real-time sync. A run every 30 minutes is fine.
+- Real-time sync. The schedule asks for a run every 30 minutes, and a few a day is acceptable.
 - Copying later edits or deletions from Swarm to the calendar. The sync only adds events.
 - A database, web UI, public endpoint or webhook.
 - Support for other users.
@@ -99,7 +99,7 @@ Description:  Great coffee
 ## 5. Sync design
 
 ```
-every 30 minutes
+scheduled every 30 minutes (GitHub may start fewer)
    |
    v
 1. Fetch the newest 250 check-ins            (Foursquare, 1 call)
@@ -197,7 +197,7 @@ Scheduled runs are real runs. Manual runs are dry runs unless `dry_run` is untic
 name: sync
 on:
   schedule:
-    - cron: "7,37 * * * *"   # avoid the hour and half hour, when GitHub is busiest
+    - cron: "13,43 * * * *"  # avoid the hour and half hour, when GitHub is busiest
   workflow_dispatch:
     inputs:
       dry_run:
@@ -230,7 +230,11 @@ jobs:
 
 Pin `setup-go` and the sync code to full commit SHAs.
 
-**Cost.** Every 30 minutes is 1,488 runs in a 31-day month. A run takes about 40 seconds and is billed as 1 minute, against 2,000 free private-repo minutes a month, shared with the account's other private repos.
+**Reliability.** GitHub does not start every scheduled run. The first one here started on December 25, 2026, about 10 hours after it was first due, while manual runs worked throughout. Of 285 public repos with a 30-minute schedule checked that day, about two thirds had run 3 to 5 times in 24 hours instead of 48. [Others report the same](https://github.com/orgs/community/discussions/207346) since late August 2026. Changing the times, or turning the workflow off and on, did not visibly help.
+
+This is accepted for now, because each run catches up on what earlier ones missed. If check-ins need to appear sooner, the fallback is an outside scheduler, such as a Cloudflare scheduled job, that starts this workflow through GitHub's API. It would need a GitHub token limited to the runner repo.
+
+**Cost.** Every 30 minutes would be 1,488 runs in a 31-day month. A run takes about 40 seconds and is billed as 1 minute, against 2,000 free private-repo minutes a month, shared with the account's other private repos.
 
 ## 7. Sign-in setup (one time)
 
@@ -322,7 +326,7 @@ These passed with real check-ins on the real calendar:
 | Risk | Mitigation |
 |---|---|
 | A sign-in expires or is revoked. Google drops tokens that are unused for 6 months or revoked. Foursquare's docs don't state an expiry. | The job fails, GitHub emails the owner, and the README explains how to renew it |
-| GitHub delays or drops a scheduled run | The next run catches up |
+| GitHub delays or drops scheduled runs, which happens often (section 6) | The next run catches up |
 | The schedule stops without failing, so no email is sent | Accepted. The schedule lives in the private runner repo because GitHub turns off schedules in *public* repos after 60 days without activity. |
 | Foursquare changes or retires the v2 API | The job fails visibly. Existing events are unaffected. |
 | A deleted event comes back. Google appears to forget deleted events after a while, possibly about 30 days, and the sync looks back over the latest 250 check-ins. | Accepted. Events are rarely deleted. Limiting the sync to visits from the last 28 days would prevent it. |
