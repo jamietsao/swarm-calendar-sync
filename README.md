@@ -28,7 +28,7 @@ AI has revolutionized how software is created, but I still very much enjoy the c
 
 ## What it does
 
-It syncs Foursquare/Swarm check-ins to Google Calendar as events. Each run looks for new check-ins and adds each one at the time of the visit, with the venue's name and address, any comment, and a link back to the check-in. Mine runs every 30 minutes on GitHub Actions.
+It syncs Foursquare/Swarm check-ins to Google Calendar as events. Each run looks for new check-ins and adds each one at the time of the visit, with the venue's name and address, any comment, and a link back to the check-in. Mine is scheduled for every 30 minutes on GitHub Actions, though [GitHub often runs it only a few times a day](#run-it-on-a-schedule).
 
 How it behaves:
 
@@ -41,18 +41,25 @@ How it behaves:
 
 ## Set up
 
-You need Go, a Foursquare developer app and a Google Cloud project with the Calendar API turned on. Section 7 of the design covers creating both.
+This is built for one person's accounts, but you can run your own copy with your own credentials. You need Go 1.23 or later, a Foursquare developer app, and a Google Cloud project with the Calendar API turned on. [Section 7 of the design](docs/design.md#7-sign-in-setup-one-time) covers creating the last two.
 
-1. Create `.env`, which git ignores:
+1. Clone this repo and create `.env` in it, which git ignores:
 
    ```
    FOURSQUARE_CLIENT_ID=
    FOURSQUARE_CLIENT_SECRET=
    GOOGLE_CLIENT_ID=
    GOOGLE_CLIENT_SECRET=
+   CALENDAR_ID=primary
+   HOME_TZ=America/Los_Angeles
+   SYNC_VISITED_AFTER=2026-01-01T00:00:00Z
    ```
 
-2. Sign in to each service. The tokens are saved to `.env`.
+   - `CALENDAR_ID` is `primary` or another calendar's ID.
+   - `HOME_TZ` is your usual time zone.
+   - `SYNC_VISITED_AFTER` is the cutoff. Visits up to that time are ignored.
+
+2. Sign in to each service. This adds `FOURSQUARE_TOKEN` and `GOOGLE_REFRESH_TOKEN` to `.env`.
 
    ```sh
    go run ./cmd/auth foursquare
@@ -65,26 +72,43 @@ You need Go, a Foursquare developer app and a Google Cloud project with the Cale
    go run ./cmd/probe
    ```
 
-## Run
+## Run it by hand
 
-`go run ./cmd/sync --dry-run` shows what would be added. Leave out `--dry-run` to add it. To add specific older check-ins, list their IDs with `--only=<id>,<id>`. It ignores the cutoff, and can reach the latest 250 check-ins.
+`sync` reads its settings from environment variables, so load `.env` first:
 
-The settings are environment variables:
+```sh
+set -a; source .env; set +a
+go run ./cmd/sync --dry-run
+```
 
-| Name | Value |
-|---|---|
-| `FOURSQUARE_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN` | Credentials from the setup above |
-| `CALENDAR_ID` | `primary`, or another calendar's ID |
-| `HOME_TZ` | Your usual time zone, such as `America/Los_Angeles` |
-| `SYNC_VISITED_AFTER` | Ignore visits up to this time, such as `2026-01-01T00:00:00Z` |
+That shows what would be added. Leave out `--dry-run` to add it.
+
+Each run looks at your latest 250 check-ins. To add specific ones from before the cutoff, list their IDs with `--only=<id>,<id>`.
 
 Never run two syncs at once, because Google may not catch a duplicate event ID.
 
-To run it on a schedule, use a **private** repo. Logs include venue names and times, and Actions logs in a public repo are public. Section 6 of the design has the workflow.
+## Run it on a schedule
+
+I use a second, **private** repo for this, called `swarm-calendar-sync-runner`. It holds only a GitHub Actions workflow and the credentials, stored as Actions secrets. It has to be private because the logs include venue names and visit times, and anyone can read the Actions logs of a public repo.
+
+To set up your own:
+
+1. Create a private repo and add the workflow from [section 6 of the design](docs/design.md#workflow-in-the-runner-repo) as `.github/workflows/sync.yml`. Fill in the commit SHAs, your time zone and your cutoff.
+2. Copy the four credentials from `.env` to its Actions secrets:
+
+   ```sh
+   grep -E '^(FOURSQUARE_TOKEN|GOOGLE_)' .env | gh secret set -f - -R <owner>/<private-repo>
+   ```
+
+3. Start a dry run from the repo's Actions tab, then one with `dry_run` unticked.
+
+The workflow downloads this code at the exact commit you choose, so you don't need to fork it. Read the code at that commit first, since it runs with your credentials.
+
+**Expect fewer runs than you schedule.** Mine is set for every 30 minutes, but GitHub has been starting many schedules like it only a few times a day, [as others have reported](https://github.com/orgs/community/discussions/207346). Nothing is lost, because each run catches up on what earlier ones missed. If you need it sooner, have another scheduler start the workflow.
 
 ## Renew a sign-in
 
-If a run says a service rejected the credentials, run `go run ./cmd/auth foursquare` or `go run ./cmd/auth google` again. Then update that token's Actions secret.
+If a run says a service rejected the credentials, run `go run ./cmd/auth foursquare` or `go run ./cmd/auth google` again. Then copy the new token to the private repo's Actions secrets, as in step 2 above.
 
 ## Test
 
