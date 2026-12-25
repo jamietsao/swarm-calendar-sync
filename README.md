@@ -35,7 +35,7 @@ I designed and built this with Claude:
 - **Design:** I brainstormed the idea in the Claude desktop app and exported the result as a design doc.
 - **Implementation:** I gave that doc to Claude Code, which refined it with me, wrote the code and tests, checked the design's assumptions against the real APIs, and ran the one-time repair. I made the decisions, set up the accounts, reviewed the pull requests, and checked the results in my calendar.
 
-Going from the design doc to a live sync, including the repair of old events, took **about 4 hours** of active time, spread across one day. That's an estimate from the session's timestamps, leaving out long breaks and the earlier brainstorming.
+It took **a little under 5 hours** of active time in total: about 45 minutes of brainstorming, then about 4 hours to go from the design doc to a live sync, including the repair of old events. Those are estimates from the chat and session timestamps, leaving out long breaks.
 
 ## Set up
 
