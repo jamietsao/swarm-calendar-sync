@@ -197,7 +197,7 @@ Scheduled runs are real runs. Manual runs are dry runs unless `dry_run` is untic
 name: sync
 on:
   schedule:
-    - cron: "7,37 * * * *"   # avoid the hour and half hour, when GitHub is busiest
+    - cron: "13,43 * * * *"  # avoid the hour and half hour, when GitHub is busiest
   workflow_dispatch:
     inputs:
       dry_run:
