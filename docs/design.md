@@ -37,7 +37,7 @@ An IFTTT applet adds a Google Calendar event for each Foursquare/Swarm check-in.
 **Non-goals**
 
 - Repairing the applet's existing garbled events. That gets its own design later.
-- Backfilling check-ins from before go-live.
+- Automatically backfilling check-ins from before go-live. `sync --only` can add chosen ones by ID.
 - Real-time sync. An hourly run is fine.
 - Copying later edits or deletions from Swarm to the calendar. The sync only adds events.
 - A database, web UI, public endpoint or webhook.
@@ -162,7 +162,7 @@ func redact(err error) error {
 ## 6. Repo layout
 
 ```
-cmd/sync/       hourly job; flag: --dry-run
+cmd/sync/       scheduled job; flags: --dry-run, --only
 cmd/auth/       local sign-in helper; argument: foursquare | google
 cmd/probe/      Phase 0 checks, read-only
 internal/foursquare/   API client and types

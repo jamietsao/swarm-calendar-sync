@@ -9,6 +9,8 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"slices"
+	"strings"
 	"time"
 	_ "time/tzdata"
 
@@ -62,25 +64,40 @@ func loadConfig(getenv func(string) string) (config, error) {
 func main() {
 	log.SetFlags(0)
 	dryRun := flag.Bool("dry-run", false, "show what would be added, without adding it")
+	onlyList := flag.String("only", "", "comma-separated check-in IDs to add, ignoring the cutoff and all other check-ins")
 	flag.Parse()
 
 	cfg, err := loadConfig(os.Getenv)
 	if err != nil {
 		log.Fatalf("configuration:\n%v", err)
 	}
+	var only []string
+	if *onlyList != "" {
+		only = strings.Split(*onlyList, ",")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	fsq := foursquare.New(cfg.foursquareToken)
 	cal := gcal.New(cfg.google, cfg.calendarID)
-	if err := run(ctx, cfg, fsq, cal, *dryRun, log.Default()); err != nil {
+	if err := run(ctx, cfg, fsq, cal, only, *dryRun, log.Default()); err != nil {
 		log.Fatalf("sync failed: %v", err)
 	}
 }
 
-func run(ctx context.Context, cfg config, fsq *foursquare.Client, cal *gcal.Client, dryRun bool, lg *log.Logger) error {
+// run adds check-ins that are not on the calendar yet. If only is not empty, it
+// considers just those check-in IDs, and fails before writing if any is not found.
+func run(ctx context.Context, cfg config, fsq *foursquare.Client, cal *gcal.Client, only []string, dryRun bool, lg *log.Logger) error {
 	checkins, err := fsq.Recent(ctx)
 	if err != nil {
 		return err
+	}
+
+	scope := "visited after " + cfg.visitedAfter.Format(time.RFC3339)
+	if len(only) > 0 {
+		scope = "chosen with --only"
+		if checkins, err = choose(checkins, only); err != nil {
+			return err
+		}
 	}
 
 	var pending []foursquare.Checkin
@@ -90,7 +107,7 @@ func run(ctx context.Context, cfg config, fsq *foursquare.Client, cal *gcal.Clie
 		case c.ID == "" || c.CreatedAt <= 0:
 			lg.Printf("FAILED check-in %q: no ID or visit time", c.ID)
 			failed++
-		case !c.VisitedAt().After(cfg.visitedAfter):
+		case len(only) == 0 && !c.VisitedAt().After(cfg.visitedAfter):
 		case c.Venue == nil || c.Venue.Name == "":
 			lg.Printf("skipped %s: no venue", c.ID)
 			skipped++
@@ -98,7 +115,7 @@ func run(ctx context.Context, cfg config, fsq *foursquare.Client, cal *gcal.Clie
 			pending = append(pending, c)
 		}
 	}
-	lg.Printf("fetched %d check-ins, %d eligible (visited after %s)", len(checkins), len(pending), cfg.visitedAfter.Format(time.RFC3339))
+	lg.Printf("checked %d check-ins, %d eligible (%s)", len(checkins), len(pending), scope)
 
 	if len(pending) > 0 {
 		first, last := pending[0].VisitedAt(), pending[0].VisitedAt()
@@ -150,4 +167,17 @@ func run(ctx context.Context, cfg config, fsq *foursquare.Client, cal *gcal.Clie
 		return fmt.Errorf("%d check-in(s) failed", failed)
 	}
 	return nil
+}
+
+// choose returns the check-ins with the given IDs.
+func choose(checkins []foursquare.Checkin, ids []string) ([]foursquare.Checkin, error) {
+	var chosen []foursquare.Checkin
+	for _, id := range ids {
+		i := slices.IndexFunc(checkins, func(c foursquare.Checkin) bool { return c.ID == id })
+		if i < 0 {
+			return nil, fmt.Errorf("check-in %q is not among the latest %d", id, len(checkins))
+		}
+		chosen = append(chosen, checkins[i])
+	}
+	return chosen, nil
 }
