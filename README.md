@@ -11,6 +11,8 @@ At some point, I also set up an IFTTT applet to add each check-in to my Google C
 - **It garbled events.** It sent each check-in to Google Calendar as a sentence for Google to interpret. A check-in at "24 Hour Diner" became a 24-hour event called "Diner", and a place with "Monday" in its name moved to Monday.
 - **It had limits.** I hit the cap on IFTTT's free plan, and I wanted something of my own without one.
 
+I'd put up with both for years. What changed is how quick and easy AI has made it to build a small tool like this for yourself.
+
 This project replaces that IFTTT applet. It sends the title, time and location as separate fields, so nothing gets misread, and it has no plan to outgrow. I also used it as a chance to repair the 244 old events that had been garbled since 2014. [The design doc](docs/design.md#8-one-time-repair-of-old-events) explains how.
 
 ## What it does
@@ -25,6 +27,15 @@ How it behaves:
 - **Fails loudly.** Any failed check-in makes the run fail, and the next run tries it again.
 
 [docs/design.md](docs/design.md) explains the decisions behind it.
+
+## Built with Claude
+
+I designed and built this with Claude:
+
+- **Design:** I brainstormed the idea in the Claude desktop app and exported the result as a design doc.
+- **Implementation:** I gave that doc to Claude Code, which refined it with me, wrote the code and tests, checked the design's assumptions against the real APIs, and ran the one-time repair. I made the decisions, set up the accounts, reviewed the pull requests, and checked the results in my calendar.
+
+Going from the design doc to a live sync, including the repair of old events, took **about 4 hours** of active time, spread across one day. That's an estimate from the session's timestamps, leaving out long breaks and the earlier brainstorming.
 
 ## Set up
 
