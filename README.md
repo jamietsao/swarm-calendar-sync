@@ -4,14 +4,20 @@ Adds each [Swarm](https://www.swarmapp.com) check-in to Google Calendar, once, a
 
 ## Why I built this
 
-I use my calendar as a record of where I've been. For years, an IFTTT applet added my Swarm check-ins to it, but it had two problems:
+I first started using Foursquare for its gamification and social networking. Over time, I found it just as useful to be able to search my history of places I've been, first in Foursquare and later in Swarm, the app its check-ins moved to.
+
+At some point, I also set up an IFTTT applet to add each check-in to my Google Calendar, so I could easily see where I'd been from a calendar perspective. It worked, but I kept running into two problems:
 
 - **It garbled events.** It sent each check-in to Google Calendar as a sentence for Google to interpret. A check-in at "24 Hour Diner" became a 24-hour event called "Diner", and a place with "Monday" in its name moved to Monday.
 - **It had limits.** I hit the cap on IFTTT's free plan, and I wanted something of my own without one.
 
-This project sends the title, time and location as separate fields, so nothing gets misread. I also used it as a chance to repair the 244 old events that had been garbled since 2014. [The design doc](docs/design.md#8-one-time-repair-of-old-events) explains how.
+This project replaces that IFTTT applet. It sends the title, time and location as separate fields, so nothing gets misread, and it has no plan to outgrow. I also used it as a chance to repair the 244 old events that had been garbled since 2014. [The design doc](docs/design.md#8-one-time-repair-of-old-events) explains how.
 
 ## What it does
+
+It syncs Foursquare/Swarm check-ins to Google Calendar as events. Every 30 minutes, it looks for new check-ins and adds each one at the time of the visit, with the venue's name and address, any comment, and a link back to the check-in.
+
+It also:
 
 - **Handles late check-ins.** Check-ins added days or weeks after the visit land on the date of the visit.
 - **No database.** The check-in ID doubles as the calendar event ID, so each run compares both sides and adds only what is missing.
