@@ -15,9 +15,9 @@ This project replaces that IFTTT applet. It sends the title, time and location a
 
 ## What it does
 
-It syncs Foursquare/Swarm check-ins to Google Calendar as events. Every 30 minutes, it looks for new check-ins and adds each one at the time of the visit, with the venue's name and address, any comment, and a link back to the check-in.
+It syncs Foursquare/Swarm check-ins to Google Calendar as events. Each run looks for new check-ins and adds each one at the time of the visit, with the venue's name and address, any comment, and a link back to the check-in. Mine runs every 30 minutes on GitHub Actions.
 
-It also:
+How it behaves:
 
 - **Handles late check-ins.** Check-ins added days or weeks after the visit land on the date of the visit.
 - **No database.** The check-in ID doubles as the calendar event ID, so each run compares both sides and adds only what is missing.
